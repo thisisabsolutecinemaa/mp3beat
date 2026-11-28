@@ -1,10 +1,11 @@
 // Кодировщики: Float32Array (моно, нужная частота) -> выражение от t
-const ch = v => String.fromCharCode(256 + v);
+// только ASCII, чтобы код не портился при копировании и в плеерах
+const hex = (v, n) => v.toString(16).padStart(n, '0');
 
 function encodeSamples(x, mode) {
   let s = '';
-  for (const v of x) s += ch(Math.round((Math.max(-1, Math.min(1, v)) + 1) * 127.5));
-  const get = `"${s}".charCodeAt(t%${x.length})-256`;
+  for (const v of x) s += hex(Math.round((Math.max(-1, Math.min(1, v)) + 1) * 127.5), 2);
+  const get = `parseInt("${s}".substr((t%${x.length}|0)*2,2),16)`;
   return mode === 'byte' ? get : `(${get})/127.5-1`;
 }
 
@@ -50,9 +51,9 @@ function encodeSynth(x, rate, mode, voices) {
   }
   const sum = Math.max(1, ...Array.from({ length: frames }, (_, f) =>
     data.slice(f * voices, (f + 1) * voices).reduce((s, d) => s + d[1] / 255, 0)));
-  const s = data.map(d => ch(d[0]) + ch(d[1])).join('');
+  const s = data.map(d => hex(d[0], 3) + hex(d[1], 2)).join('');
   const wave = mode === 'byte' ? `((t*h*2/${rate}&1)*2-1)` : `Math.sin(t*h*${2 * Math.PI / rate})`;
-  const expr = `(d=>{let o=0,p=(t/${hop}|0)%${frames}*${voices * 2};for(let v=0;v<${voices};v++){let h=d.charCodeAt(p+v*2)-256,a=(d.charCodeAt(p+v*2+1)-256)/255;o+=a*${wave}}return o/${sum.toFixed(3)}})("${s}")`;
+  const expr = `(d=>{let o=0,p=(t/${hop}|0)%${frames}*${voices * 5};for(let v=0;v<${voices};v++){let q=p+v*5,h=parseInt(d.substr(q,3),16),a=parseInt(d.substr(q+3,2),16)/255;o+=a*${wave}}return o/${sum.toFixed(3)}})("${s}")`;
   return mode === 'byte' ? `${expr}*127+128` : expr;
 }
 if (typeof module !== 'undefined') module.exports = { encodeSamples, encodeSynth };
