@@ -31,9 +31,9 @@ function fft(re, im) {
       }
 }
 
-function encodeSynth(x, rate, mode, voices) {
+function encodeSynth(x, rate, mode, voices, drums) {
   const N = 1024, hop = Math.round(rate / 25), frames = Math.ceil(x.length / hop);
-  const data = [];
+  const data = [], noise = [], past = [];
   for (let f = 0; f < frames; f++) {
     const re = new Float64Array(N), im = new Float64Array(N);
     for (let i = 0; i < N; i++)
@@ -47,6 +47,11 @@ function encodeSynth(x, rate, mode, voices) {
         peaks.push([(i + d) * rate / N, mag[i]]);
       }
     }
+    // шум: всплески энергии выше 2 кГц относительно предыдущих кадров (тарелки, малый барабан)
+    const hf = Math.sqrt(mag.reduce((s, m, i) => i * rate / N > 2000 ? s + m * m : s, 0));
+    const base = past.length ? past.reduce((s, v) => s + v, 0) / past.length : 0;
+    noise.push(Math.min(255, Math.round(Math.max(0, hf - base) * 255)));
+    past.push(hf); if (past.length > 6) past.shift();
     peaks.sort((a, b) => b[1] - a[1]);
     for (let v = 0; v < voices; v++) {
       const [hz, a] = peaks[v] || [0, 0];
@@ -54,10 +59,12 @@ function encodeSynth(x, rate, mode, voices) {
     }
   }
   const sum = Math.max(1, ...Array.from({ length: frames }, (_, f) =>
-    data.slice(f * voices, (f + 1) * voices).reduce((s, d) => s + d[1] / 255, 0)));
+    data.slice(f * voices, (f + 1) * voices).reduce((s, d) => s + d[1] / 255, drums ? noise[f] / 255 : 0)));
   const s = data.map(d => hex(d[0], 3) + hex(d[1], 2)).join('');
   const wave = mode === 'byte' ? `((t*h*2/${rate}&1)*2-1)` : `Math.sin(t*h*${2 * Math.PI / rate})`;
-  const expr = `(d=>{let o=0,p=(t/${hop}|0)%${frames}*${voices * 5};for(let v=0;v<${voices};v++){let q=p+v*5,h=parseInt(d.substr(q,3),16),a=parseInt(d.substr(q+3,2),16)/255;o+=a*${wave}}return o/${sum.toFixed(3)}})("${s}")`;
+  // псевдослучайный шум, затухающий внутри кадра
+  const hit = drums ? `o+=parseInt("${noise.map(v => hex(v, 2)).join('')}".substr((t/${hop}|0)%${frames}*2,2),16)/255*(1-t%${hop}/${hop})*(Math.sin(t*12.9898)*43758.5453%1);` : '';
+  const expr = `(d=>{let o=0,p=(t/${hop}|0)%${frames}*${voices * 5};for(let v=0;v<${voices};v++){let q=p+v*5,h=parseInt(d.substr(q,3),16),a=parseInt(d.substr(q+3,2),16)/255;o+=a*${wave}}${hit}return o/${sum.toFixed(3)}})("${s}")`;
   return mode === 'byte' ? `${expr}*127+128` : expr;
 }
 if (typeof module !== 'undefined') module.exports = { encodeSamples, encodeSynth };

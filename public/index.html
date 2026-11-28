@@ -10,7 +10,7 @@ input,select,button,textarea{font:inherit;color:inherit;background:var(--panel);
 button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
 #go{background:var(--acc);color:var(--bg)}
 textarea{height:200px;word-break:break-all;resize:vertical}
-canvas{width:100%;height:100px;background:var(--panel)}
+a{color:var(--acc);padding:8px 0}canvas{width:100%;height:100px;background:var(--panel)}
 </style></head><body><main>
 <h1>mp3beat</h1>
 <div>Превращает аудиофайл в код floatbeat или bytebeat. Файл обрабатывается в браузере и никуда не отправляется.</div>
@@ -20,10 +20,11 @@ canvas{width:100%;height:100px;background:var(--panel)}
 <label>Метод<select id="method"><option value="synth">синтез (компактнее)</option><option value="pcm">сэмплы (похоже на оригинал)</option></select></label>
 <label>Частота, Гц<select id="rate"><option>8000</option><option>11025</option><option>22050</option></select></label>
 <label>Голоса<select id="voices"><option>4</option><option selected>8</option><option>16</option></select></label>
+<label>Барабаны (шум)<input type="checkbox" id="drums" checked></label>
 <label>Начало, с<input type="number" id="start" value="0" min="0" size="5"></label>
 <label>Длина, с<input type="number" id="len" value="10" min="1" max="60"></label>
 </div>
-<div class="row"><button id="go" disabled>Преобразовать</button><button id="play" disabled>Играть</button><button id="copy" disabled>Копировать код</button><button id="save" disabled>Скачать .txt</button></div>
+<div class="row"><button id="go" disabled>Преобразовать</button><button id="play" disabled>Играть</button><button id="copy" disabled>Копировать код</button><button id="save" disabled>Скачать .txt</button><a id="dollchan" target="_blank" rel="noopener" hidden>Открыть в Dollchan</a></div>
 <div id="status" role="status">Выберите файл.</div>
 <canvas id="scope" width="720" height="100"></canvas>
 <textarea id="out" readonly aria-label="Код" spellcheck="false"></textarea>
@@ -50,11 +51,12 @@ $('go').onclick = async () => {
   const off = new OfflineAudioContext(1, Math.ceil(len * rate), rate);
   const s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start(0, start, len);
   const x = (await off.startRendering()).getChannelData(0);
-  const code = $('method').value === 'pcm' ? encodeSamples(x, mode) : encodeSynth(x, rate, mode, +$('voices').value);
+  const code = $('method').value === 'pcm' ? encodeSamples(x, mode) : encodeSynth(x, rate, mode, +$('voices').value, $('drums').checked);
   const fn = new Function('t', 'return ' + code);
   const y = new Float32Array(x.length);
   for (let t = 0; t < y.length; t++) { const v = fn(t); y[t] = mode === 'byte' ? (v & 255) / 127.5 - 1 : v; }
   result = { y, rate };
+  $('dollchan').href = await dollchanUrl(code, mode, rate); $('dollchan').hidden = false;
   $('out').value = code;
   const g = $('scope').getContext('2d'); g.clearRect(0, 0, 720, 100); g.fillStyle = '#5fe0c0';
   const step = Math.max(1, y.length / 720 | 0);
@@ -69,6 +71,17 @@ $('play').onclick = () => {
   src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.connect(ctx.destination); src.start();
   $('play').textContent = 'Стоп';
 };
+// формат ссылки плеера: #4 + base64([режим, частота float32, deflate-raw(код)])
+async function dollchanUrl(code, mode, rate) {
+  const zip = new Blob([code]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const body = new Uint8Array(await new Response(zip).arrayBuffer());
+  const all = new Uint8Array(5 + body.length);
+  all[0] = mode === 'byte' ? 0 : 2;
+  new DataView(all.buffer).setFloat32(1, rate, true);
+  all.set(body, 5);
+  let bin = ''; for (const b of all) bin += String.fromCharCode(b);
+  return 'https://dollchan.net/bytebeat/#4' + btoa(bin).replace(/=/g, '');
+}
 $('save').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([$('out').value], { type: 'text/plain' }));
