@@ -1,0 +1,74 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mp3beat</title><style>
+:root{--bg:#101820;--fg:#e4eef2;--panel:#1a2630;--acc:#5fe0c0;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 ui-monospace,monospace}
+main{max-width:720px;margin:auto;padding:32px 16px;display:grid;gap:16px}
+h1{margin:0;color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:grid;gap:4px}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid #3a4d5c;padding:8px;border-radius:4px;max-width:100%}
+button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+#go{background:var(--acc);color:var(--bg)}
+textarea{height:200px;word-break:break-all;resize:vertical}
+canvas{width:100%;height:100px;background:var(--panel)}
+</style></head><body><main>
+<h1>mp3beat</h1>
+<div>Превращает аудиофайл в код floatbeat или bytebeat. Файл обрабатывается в браузере и никуда не отправляется.</div>
+<label>Аудиофайл<input type="file" id="file" accept="audio/*"></label>
+<div class="row">
+<label>Формат<select id="mode"><option value="float">floatbeat</option><option value="byte">bytebeat</option></select></label>
+<label>Метод<select id="method"><option value="synth">синтез (компактнее)</option><option value="pcm">сэмплы (похоже на оригинал)</option></select></label>
+<label>Частота, Гц<select id="rate"><option>8000</option><option>11025</option><option>22050</option></select></label>
+<label>Голоса<select id="voices"><option>4</option><option selected>8</option><option>16</option></select></label>
+<label>Начало, с<input type="number" id="start" value="0" min="0" size="5"></label>
+<label>Длина, с<input type="number" id="len" value="10" min="1" max="60"></label>
+</div>
+<div class="row"><button id="go" disabled>Преобразовать</button><button id="play" disabled>Играть</button><button id="copy" disabled>Копировать код</button></div>
+<div id="status" role="status">Выберите файл.</div>
+<canvas id="scope" width="720" height="100"></canvas>
+<textarea id="out" readonly aria-label="Код" spellcheck="false"></textarea>
+</main><script src="encoder.js"></script><script>
+const $ = id => document.getElementById(id);
+let buf, ctx, src, result;
+const say = s => $('status').textContent = s;
+const stop = () => { if (src) { src.stop(); src = null; } $('play').textContent = 'Играть'; };
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('go').disabled = true; say('Читаю файл…');
+  try {
+    ctx ||= new AudioContext();
+    buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    $('go').disabled = false; say(`Загружено: ${buf.duration.toFixed(1)} с.`);
+  } catch { say('Не удалось прочитать файл. Попробуйте другой mp3, wav или ogg.'); }
+};
+$('go').onclick = async () => {
+  stop();
+  const rate = +$('rate').value, mode = $('mode').value;
+  const start = Math.max(0, +$('start').value), len = Math.min(60, +$('len').value, buf.duration - start);
+  if (!(len > 0)) return say('Начало должно быть меньше длины трека, а длина больше нуля.');
+  say('Преобразую…'); await new Promise(r => setTimeout(r, 30));
+  const off = new OfflineAudioContext(1, Math.ceil(len * rate), rate);
+  const s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start(0, start, len);
+  const x = (await off.startRendering()).getChannelData(0);
+  const code = $('method').value === 'pcm' ? encodeSamples(x, mode) : encodeSynth(x, rate, mode, +$('voices').value);
+  const fn = new Function('t', 'return ' + code);
+  const y = new Float32Array(x.length);
+  for (let t = 0; t < y.length; t++) { const v = fn(t); y[t] = mode === 'byte' ? (v & 255) / 127.5 - 1 : v; }
+  result = { y, rate };
+  $('out').value = code;
+  const g = $('scope').getContext('2d'); g.clearRect(0, 0, 720, 100); g.fillStyle = '#5fe0c0';
+  const step = Math.max(1, y.length / 720 | 0);
+  for (let i = 0; i < 720; i++) { let m = 0; for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(y[i * step + j] || 0)); g.fillRect(i, 50 - m * 50, 1, m * 100 + 1); }
+  $('play').disabled = $('copy').disabled = false;
+  say(`Готово: ${(code.length / 1000).toFixed(1)} тыс. символов. В плеере выберите режим ${mode}beat и ${rate} Гц.`);
+};
+$('play').onclick = () => {
+  if (src) return stop();
+  ctx.resume();
+  const b = ctx.createBuffer(1, result.y.length, result.rate); b.copyToChannel(result.y, 0);
+  src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.connect(ctx.destination); src.start();
+  $('play').textContent = 'Стоп';
+};
+$('copy').onclick = () => navigator.clipboard.writeText($('out').value)
+  .then(() => say('Код скопирован.'), () => { $('out').select(); say('Код выделен, скопируйте вручную.'); });
+</script></body></html>
