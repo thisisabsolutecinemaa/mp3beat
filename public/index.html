@@ -23,7 +23,7 @@ canvas{width:100%;height:100px;background:var(--panel)}
 <label>Начало, с<input type="number" id="start" value="0" min="0" size="5"></label>
 <label>Длина, с<input type="number" id="len" value="10" min="1" max="60"></label>
 </div>
-<div class="row"><button id="go" disabled>Преобразовать</button><button id="play" disabled>Играть</button><button id="copy" disabled>Копировать код</button></div>
+<div class="row"><button id="go" disabled>Преобразовать</button><button id="play" disabled>Играть</button><button id="copy" disabled>Копировать код</button><button id="save" disabled>Скачать .txt</button></div>
 <div id="status" role="status">Выберите файл.</div>
 <canvas id="scope" width="720" height="100"></canvas>
 <textarea id="out" readonly aria-label="Код" spellcheck="false"></textarea>
@@ -59,7 +59,7 @@ $('go').onclick = async () => {
   const g = $('scope').getContext('2d'); g.clearRect(0, 0, 720, 100); g.fillStyle = '#5fe0c0';
   const step = Math.max(1, y.length / 720 | 0);
   for (let i = 0; i < 720; i++) { let m = 0; for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(y[i * step + j] || 0)); g.fillRect(i, 50 - m * 50, 1, m * 100 + 1); }
-  $('play').disabled = $('copy').disabled = false;
+  $('play').disabled = $('copy').disabled = $('save').disabled = false;
   say(`Готово: ${(code.length / 1000).toFixed(1)} тыс. символов. В плеере выберите режим ${mode}beat и ${rate} Гц.`);
 };
 $('play').onclick = () => {
@@ -68,6 +68,11 @@ $('play').onclick = () => {
   const b = ctx.createBuffer(1, result.y.length, result.rate); b.copyToChannel(result.y, 0);
   src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.connect(ctx.destination); src.start();
   $('play').textContent = 'Стоп';
+};
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('out').value], { type: 'text/plain' }));
+  a.download = 'mp3beat.txt'; a.click();
 };
 $('copy').onclick = () => navigator.clipboard.writeText($('out').value)
   .then(() => say('Код скопирован.'), () => { $('out').select(); say('Код выделен, скопируйте вручную.'); });

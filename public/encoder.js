@@ -2,11 +2,15 @@
 // только ASCII, чтобы код не портился при копировании и в плеерах
 const hex = (v, n) => v.toString(16).padStart(n, '0');
 
+// 1 символ на сэмпл: 91 уровень, печатные ASCII без кавычки и обратной косой черты
 function encodeSamples(x, mode) {
   let s = '';
-  for (const v of x) s += hex(Math.round((Math.max(-1, Math.min(1, v)) + 1) * 127.5), 2);
-  const get = `parseInt("${s}".substr((t%${x.length}|0)*2,2),16)`;
-  return mode === 'byte' ? get : `(${get})/127.5-1`;
+  for (const v of x) {
+    const c = Math.round((Math.max(-1, Math.min(1, v)) + 1) * 45) + 35;
+    s += String.fromCharCode(c >= 92 ? c + 1 : c);
+  }
+  const get = `(c=>c-35-(c>92))("${s}".charCodeAt(t%${x.length}))`;
+  return mode === 'byte' ? `${get}*17/6` : `${get}/45-1`;
 }
 
 function fft(re, im) {
